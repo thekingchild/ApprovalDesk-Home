@@ -1,5 +1,4 @@
-const STATIC_FORMS_ENDPOINT = "https://api.staticforms.dev/submit";
-const STATIC_FORMS_API_KEY = "sf_50db0aafa5bd7dcf584490f5";
+const FORM_ENDPOINT = "https://forms.ohrsystems.ng/f/my-form-r3ht";
 const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 const workflowTabs = [
@@ -204,7 +203,8 @@ function initialiseFaqs() {
 
 function leadModalMarkup(mode) {
   const details = leadCopy[mode];
-  return `<div class="lead-modal-backdrop" role="presentation"><section class="lead-modal" role="dialog" aria-modal="true" aria-labelledby="lead-modal-title"><button class="lead-modal-close" type="button" aria-label="Close form">×</button><div class="lead-modal-content"><p class="lead-modal-eyebrow">${details.eyebrow}</p><h2 id="lead-modal-title">${details.title}</h2><p class="lead-modal-intro">${details.intro}</p><form class="lead-form"><input class="lead-honeypot" type="text" name="website" tabindex="-1" autocomplete="off" aria-hidden="true" /><div class="lead-form-grid"><label><span>Full name</span><input name="name" autocomplete="name" required placeholder="Your name" /></label><label><span>Work email</span><input name="email" type="email" autocomplete="email" required placeholder="you@company.com" /></label><label><span>Organisation</span><input name="company" autocomplete="organization" required placeholder="Company or organisation" /></label><label><span>Your role</span><input name="role" autocomplete="organization-title" required placeholder="e.g. Operations Director" /></label><label><span>Phone number</span><input name="phone" type="tel" autocomplete="tel" inputmode="tel" pattern="^\\+[1-9]\\d{7,14}$" title="Use international format, for example +2348012345678" required placeholder="+2348012345678" /></label><label><span>Team size</span><select name="team_size" required><option value="" selected disabled>Select a range</option><option>1–20 people</option><option>21–100 people</option><option>101–500 people</option><option>500+ people</option></select></label></div><label class="lead-form-full"><span>What would you like to improve? <i>Optional</i></span><textarea name="workflow_context" rows="3" placeholder="For example: purchase approvals, committee decisions, or audit reporting."></textarea></label><p class="lead-form-error" role="alert" hidden>We couldn’t send your request. Please check your connection and try again.</p><button class="lead-form-submit"><span>${details.submit}</span><span>↗</span></button><p class="lead-form-note">Your details are sent securely to the ApprovalDesk team. Use an international phone format beginning with +.</p></form></div></section></div>`;
+  const interest = mode === "demo" ? "Managed demo" : "SaaS waitlist";
+  return `<div class="lead-modal-backdrop" role="presentation"><section class="lead-modal" role="dialog" aria-modal="true" aria-labelledby="lead-modal-title"><button class="lead-modal-close" type="button" aria-label="Close form">×</button><div class="lead-modal-content"><p class="lead-modal-eyebrow">${details.eyebrow}</p><h2 id="lead-modal-title">${details.title}</h2><p class="lead-modal-intro">${details.intro}</p><form class="lead-form" action="${FORM_ENDPOINT}" method="POST"><input class="lead-honeypot" type="text" name="_gotcha" tabindex="-1" autocomplete="off" aria-hidden="true" /><input type="hidden" name="interest" value="${interest}" /><div class="lead-form-grid"><label><span>Full name</span><input name="name" autocomplete="name" required placeholder="Your name" /></label><label><span>Work email</span><input name="email" type="email" autocomplete="email" required placeholder="you@company.com" /></label><label><span>Organisation</span><input name="company" autocomplete="organization" required placeholder="Company or organisation" /></label><label><span>Your role</span><input name="role" autocomplete="organization-title" required placeholder="e.g. Operations Director" /></label><label><span>Phone number</span><input name="phone" type="tel" autocomplete="tel" inputmode="tel" pattern="^\\+[1-9]\\d{7,14}$" title="Use international format, for example +2348012345678" required placeholder="+2348012345678" /></label><label><span>Team size</span><select name="team_size" required><option value="" selected disabled>Select a range</option><option>1–20 people</option><option>21–100 people</option><option>101–500 people</option><option>500+ people</option></select></label></div><label class="lead-form-full"><span>What would you like to improve? <i>Optional</i></span><textarea name="workflow_context" rows="3" placeholder="For example: purchase approvals, committee decisions, or audit reporting."></textarea></label><p class="lead-form-error" role="alert" hidden>We couldn’t send your request. Please check your connection and try again.</p><button class="lead-form-submit"><span>${details.submit}</span><span>↗</span></button><p class="lead-form-note">Your details are sent securely to the ApprovalDesk team. Use an international phone format beginning with +.</p></form></div></section></div>`;
 }
 
 function openLeadModal(mode) {
@@ -228,20 +228,31 @@ function openLeadModal(mode) {
   form.addEventListener("submit", async event => {
     event.preventDefault();
     const data = new FormData(form);
-    if (data.get("website")) return;
+    if (data.get("_gotcha")) return;
     const submit = form.querySelector(".lead-form-submit");
     const error = form.querySelector(".lead-form-error");
     form.dataset.sending = "true";
     submit.disabled = true;
     submit.firstElementChild.textContent = "Sending…";
     error.hidden = true;
-    data.set("apiKey", STATIC_FORMS_API_KEY);
-    data.set("subject", mode === "demo" ? "ApprovalDesk demo request" : "ApprovalDesk SaaS waitlist request");
-    data.set("message", `Interest: ${mode === "demo" ? "Managed demo" : "SaaS waitlist"}\nOrganisation: ${data.get("company")}\nRole: ${data.get("role")}\nTeam size: ${data.get("team_size")}\nPhone: ${data.get("phone")}\nWorkflow context: ${data.get("workflow_context") || "Not provided"}`);
+    const payload = {
+      interest: mode === "demo" ? "Managed demo" : "SaaS waitlist",
+      name: data.get("name"),
+      email: data.get("email"),
+      company: data.get("company"),
+      role: data.get("role"),
+      phone: data.get("phone"),
+      team_size: data.get("team_size"),
+      workflow_context: data.get("workflow_context") || "",
+    };
     try {
-      const response = await fetch(STATIC_FORMS_ENDPOINT, { method: "POST", body: data });
+      const response = await fetch(FORM_ENDPOINT, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
       const result = await response.json().catch(() => null);
-      if (!response.ok || !result?.success) throw new Error("Submission failed");
+      if (!response.ok || !result?.ok) throw new Error("Submission failed");
       backdrop.querySelector(".lead-modal-content").innerHTML = `<div class="lead-success"><p class="micro">THANK YOU</p><h2>${details.success}</h2><p>We’ll be in touch using the details you shared.</p><button type="button">Close</button></div>`;
       backdrop.querySelector(".lead-success button").addEventListener("click", close);
     } catch {

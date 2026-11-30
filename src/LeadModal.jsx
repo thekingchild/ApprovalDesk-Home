@@ -1,7 +1,6 @@
 import { useEffect, useState } from "react";
 
-const STATIC_FORMS_ENDPOINT = "https://api.staticforms.dev/submit";
-const STATIC_FORMS_API_KEY = "sf_50db0aafa5bd7dcf584490f5";
+const FORM_ENDPOINT = "https://forms.ohrsystems.ng/f/my-form-r3ht";
 
 const copy = {
   demo: {
@@ -34,16 +33,27 @@ export function LeadModal({ mode, onClose }) {
     event.preventDefault();
     const form = event.currentTarget;
     const data = new FormData(form);
-    if (data.get("website")) return;
+    if (data.get("_gotcha")) return;
     setStatus("sending");
-    data.set("apiKey", STATIC_FORMS_API_KEY);
-    data.set("subject", mode === "demo" ? "ApprovalDesk demo request" : "ApprovalDesk SaaS waitlist request");
-    data.set("message", `Interest: ${mode === "demo" ? "Managed demo" : "SaaS waitlist"}\nOrganisation: ${data.get("company")}\nRole: ${data.get("role")}\nTeam size: ${data.get("team_size")}\nPhone: ${data.get("phone")}\nWorkflow context: ${data.get("workflow_context") || "Not provided"}`);
+    const payload = {
+      interest: mode === "demo" ? "Managed demo" : "SaaS waitlist",
+      name: data.get("name"),
+      email: data.get("email"),
+      company: data.get("company"),
+      role: data.get("role"),
+      phone: data.get("phone"),
+      team_size: data.get("team_size"),
+      workflow_context: data.get("workflow_context") || "",
+    };
 
     try {
-      const response = await fetch(STATIC_FORMS_ENDPOINT, { method: "POST", body: data });
+      const response = await fetch(FORM_ENDPOINT, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
       const result = await response.json().catch(() => null);
-      setStatus(response.ok && result?.success ? "success" : "error");
+      setStatus(response.ok && result?.ok ? "success" : "error");
     } catch {
       setStatus("error");
     }
@@ -56,8 +66,9 @@ export function LeadModal({ mode, onClose }) {
         <p className="lead-modal-eyebrow">{details.eyebrow}</p>
         <h2 id="lead-modal-title">{details.title}</h2>
         <p className="lead-modal-intro">{details.intro}</p>
-        <form className="lead-form" onSubmit={submit}>
-          <input className="lead-honeypot" type="text" name="website" tabIndex="-1" autoComplete="off" aria-hidden="true" />
+        <form className="lead-form" action={FORM_ENDPOINT} method="POST" onSubmit={submit}>
+          <input className="lead-honeypot" type="text" name="_gotcha" tabIndex="-1" autoComplete="off" aria-hidden="true" />
+          <input type="hidden" name="interest" value={mode === "demo" ? "Managed demo" : "SaaS waitlist"} />
           <div className="lead-form-grid">
             <label><span>Full name</span><input name="name" autoComplete="name" required placeholder="Your name" /></label>
             <label><span>Work email</span><input name="email" type="email" autoComplete="email" required placeholder="you@company.com" /></label>

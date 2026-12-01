@@ -4,4 +4,4 @@
 @media(prefers-reduced-motion:reduce){.lead-modal-backdrop,.lead-modal{animation:none}}
 
 /* Forest green theme */
-.lead-modal-backdrop{background:rgba(22,61,50,.68)}.lead-modal-close:hover,.lead-form-submit,.lead-success button{background:#163d32}.lead-form-submit:hover{background:#285547}.lead-form input:focus,.lead-form select:focus,.lead-form textarea:focus{outline-color:#277658;border-color:#163d32}.lead-success button{color:#fff}
+.lead-modal-backdrop{background:rgba(22,61,50,.68)}.lead-modal-close:hover,.lead-form-submit,.lead-success button{background:#163d32}.lead-form-submit:hover{background:#285547}.lead-form input:focus,.lead-form select:focus,.lead-form textarea:focus{outline-color:#277658;border-color:#163d32}.lead-success button{color:#fff}.lead-turnstile{margin-top:16px;min-height:65px;display:flex;align-items:center}

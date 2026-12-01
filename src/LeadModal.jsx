@@ -1,6 +1,9 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 const FORM_ENDPOINT = "https://forms.ohrsystems.ng/f/my-form-r3ht";
+const TURNSTILE_SITEKEY = "0x4AAAAAAGY0ExMLgF2ouVjd";
+const TURNSTILE_SCRIPT_SRC = "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit";
+const DEFAULT_ERROR = "We couldn’t send your request. Please check your connection and try again.";
 
 const copy = {
   demo: {
@@ -21,6 +24,10 @@ const copy = {
 
 export function LeadModal({ mode, onClose }) {
   const [status, setStatus] = useState("idle");
+  const [errorMessage, setErrorMessage] = useState("");
+  const turnstileRef = useRef(null);
+  const widgetIdRef = useRef(undefined);
+  const tokenRef = useRef("");
   const details = copy[mode];
 
   useEffect(() => {
@@ -29,11 +36,69 @@ export function LeadModal({ mode, onClose }) {
     return () => window.removeEventListener("keydown", closeOnEscape);
   }, [onClose, status]);
 
+  const isSuccess = status === "success";
+
+  useEffect(() => {
+    if (isSuccess) return undefined;
+    let cancelled = false;
+    let scriptEl = null;
+
+    const renderWidget = () => {
+      if (cancelled || !window.turnstile || !turnstileRef.current || widgetIdRef.current !== undefined) return;
+      widgetIdRef.current = window.turnstile.render(turnstileRef.current, {
+        sitekey: TURNSTILE_SITEKEY,
+        action: mode === "demo" ? "demo_booking" : "waitlist",
+        theme: "light",
+        callback: token => {
+          tokenRef.current = token || "";
+          setErrorMessage("");
+        },
+        "expired-callback": () => {
+          tokenRef.current = "";
+        },
+        "error-callback": () => {
+          tokenRef.current = "";
+        },
+      });
+    };
+
+    if (window.turnstile) {
+      renderWidget();
+    } else {
+      scriptEl = document.querySelector('script[src^="https://challenges.cloudflare.com/turnstile/v0/api.js"]');
+      if (!scriptEl) {
+        scriptEl = document.createElement("script");
+        scriptEl.src = TURNSTILE_SCRIPT_SRC;
+        scriptEl.async = true;
+        scriptEl.defer = true;
+        document.head.appendChild(scriptEl);
+      }
+      scriptEl.addEventListener("load", renderWidget);
+    }
+
+    return () => {
+      cancelled = true;
+      scriptEl?.removeEventListener("load", renderWidget);
+      if (widgetIdRef.current !== undefined && window.turnstile) {
+        try { window.turnstile.remove(widgetIdRef.current); } catch {}
+        widgetIdRef.current = undefined;
+      }
+      tokenRef.current = "";
+    };
+  }, [mode, isSuccess]);
+
   const submit = async event => {
     event.preventDefault();
     const form = event.currentTarget;
     const data = new FormData(form);
     if (data.get("_gotcha")) return;
+    const token = String(data.get("cf-turnstile-response") || tokenRef.current || "").trim();
+    if (!token) {
+      setErrorMessage("Please complete the security verification check before sending your request.");
+      setStatus("error");
+      return;
+    }
+    setErrorMessage("");
     setStatus("sending");
     const payload = {
       interest: mode === "demo" ? "Managed demo" : "SaaS waitlist",
@@ -44,6 +109,7 @@ export function LeadModal({ mode, onClose }) {
       phone: data.get("phone"),
       team_size: data.get("team_size"),
       workflow_context: data.get("workflow_context") || "",
+      "cf-turnstile-response": token,
     };
 
     try {
@@ -53,9 +119,18 @@ export function LeadModal({ mode, onClose }) {
         body: JSON.stringify(payload),
       });
       const result = await response.json().catch(() => null);
-      setStatus(response.ok && result?.ok ? "success" : "error");
+      if (response.ok && result?.ok) {
+        setStatus("success");
+        return;
+      }
+      throw new Error("Submission failed");
     } catch {
+      setErrorMessage(DEFAULT_ERROR);
       setStatus("error");
+      if (widgetIdRef.current !== undefined && window.turnstile) {
+        tokenRef.current = "";
+        try { window.turnstile.reset(widgetIdRef.current); } catch {}
+      }
     }
   };
 
@@ -78,7 +153,8 @@ export function LeadModal({ mode, onClose }) {
             <label><span>Team size</span><select name="team_size" required defaultValue=""><option value="" disabled>Select a range</option><option>1–20 people</option><option>21–100 people</option><option>101–500 people</option><option>500+ people</option></select></label>
           </div>
           <label className="lead-form-full"><span>What would you like to improve? <i>Optional</i></span><textarea name="workflow_context" rows="3" placeholder="For example: purchase approvals, committee decisions, or audit reporting." /></label>
-          {status === "error" && <p className="lead-form-error" role="alert">We couldn’t send your request. Please check your connection and try again.</p>}
+          <div id="lead-turnstile" ref={turnstileRef} className="lead-turnstile" aria-label="Bot verification" />
+          {status === "error" && <p className="lead-form-error" role="alert">{errorMessage || DEFAULT_ERROR}</p>}
           <button className="lead-form-submit" disabled={status === "sending"}>{status === "sending" ? "Sending…" : details.submit}<span>↗</span></button>
           <p className="lead-form-note">Your details are sent securely to the ApprovalDesk team. Use an international phone format beginning with +.</p>
         </form>

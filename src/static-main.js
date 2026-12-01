@@ -1,5 +1,12 @@
 const FORM_ENDPOINT = "https://forms.ohrsystems.ng/f/my-form-r3ht";
+const TURNSTILE_SITEKEY = "0x4AAAAAAGY0ExMLgF2ouVjd";
 const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+let activeLeadCleanup = null;
+let pendingTurnstileRender = null;
+
+window.onApprovalDeskTurnstileLoad = () => {
+  if (pendingTurnstileRender) pendingTurnstileRender();
+};
 
 const workflowTabs = [
   { label: "Sequential", title: "Every decision, in the right order.", copy: "Route a request from line manager to finance to the CFO. Each person sees the context they need; nobody can skip the chain.", request: "Regional clinic equipment", amount: "$24,850", nodes: [{ title: "Line manager", meta: "Submitted with documents", event: "Request received and validated" }, { title: "Finance review", meta: "Budget and policy check", event: "Finance controller notified" }, { title: "CFO sign-off", meta: "Final authority", event: "Decision sealed in the audit trail" }] },
@@ -204,21 +211,63 @@ function initialiseFaqs() {
 function leadModalMarkup(mode) {
   const details = leadCopy[mode];
   const interest = mode === "demo" ? "Managed demo" : "SaaS waitlist";
-  return `<div class="lead-modal-backdrop" role="presentation"><section class="lead-modal" role="dialog" aria-modal="true" aria-labelledby="lead-modal-title"><button class="lead-modal-close" type="button" aria-label="Close form">×</button><div class="lead-modal-content"><p class="lead-modal-eyebrow">${details.eyebrow}</p><h2 id="lead-modal-title">${details.title}</h2><p class="lead-modal-intro">${details.intro}</p><form class="lead-form" action="${FORM_ENDPOINT}" method="POST"><input class="lead-honeypot" type="text" name="_gotcha" tabindex="-1" autocomplete="off" aria-hidden="true" /><input type="hidden" name="interest" value="${interest}" /><div class="lead-form-grid"><label><span>Full name</span><input name="name" autocomplete="name" required placeholder="Your name" /></label><label><span>Work email</span><input name="email" type="email" autocomplete="email" required placeholder="you@company.com" /></label><label><span>Organisation</span><input name="company" autocomplete="organization" required placeholder="Company or organisation" /></label><label><span>Your role</span><input name="role" autocomplete="organization-title" required placeholder="e.g. Operations Director" /></label><label><span>Phone number</span><input name="phone" type="tel" autocomplete="tel" inputmode="tel" pattern="^\\+[1-9]\\d{7,14}$" title="Use international format, for example +2348012345678" required placeholder="+2348012345678" /></label><label><span>Team size</span><select name="team_size" required><option value="" selected disabled>Select a range</option><option>1–20 people</option><option>21–100 people</option><option>101–500 people</option><option>500+ people</option></select></label></div><label class="lead-form-full"><span>What would you like to improve? <i>Optional</i></span><textarea name="workflow_context" rows="3" placeholder="For example: purchase approvals, committee decisions, or audit reporting."></textarea></label><p class="lead-form-error" role="alert" hidden>We couldn’t send your request. Please check your connection and try again.</p><button class="lead-form-submit"><span>${details.submit}</span><span>↗</span></button><p class="lead-form-note">Your details are sent securely to the ApprovalDesk team. Use an international phone format beginning with +.</p></form></div></section></div>`;
+  return `<div class="lead-modal-backdrop" role="presentation"><section class="lead-modal" role="dialog" aria-modal="true" aria-labelledby="lead-modal-title"><button class="lead-modal-close" type="button" aria-label="Close form">×</button><div class="lead-modal-content"><p class="lead-modal-eyebrow">${details.eyebrow}</p><h2 id="lead-modal-title">${details.title}</h2><p class="lead-modal-intro">${details.intro}</p><form class="lead-form" action="${FORM_ENDPOINT}" method="POST"><input class="lead-honeypot" type="text" name="_gotcha" tabindex="-1" autocomplete="off" aria-hidden="true" /><input type="hidden" name="interest" value="${interest}" /><div class="lead-form-grid"><label><span>Full name</span><input name="name" autocomplete="name" required placeholder="Your name" /></label><label><span>Work email</span><input name="email" type="email" autocomplete="email" required placeholder="you@company.com" /></label><label><span>Organisation</span><input name="company" autocomplete="organization" required placeholder="Company or organisation" /></label><label><span>Your role</span><input name="role" autocomplete="organization-title" required placeholder="e.g. Operations Director" /></label><label><span>Phone number</span><input name="phone" type="tel" autocomplete="tel" inputmode="tel" pattern="^\\+[1-9]\\d{7,14}$" title="Use international format, for example +2348012345678" required placeholder="+2348012345678" /></label><label><span>Team size</span><select name="team_size" required><option value="" selected disabled>Select a range</option><option>1–20 people</option><option>21–100 people</option><option>101–500 people</option><option>500+ people</option></select></label></div><label class="lead-form-full"><span>What would you like to improve? <i>Optional</i></span><textarea name="workflow_context" rows="3" placeholder="For example: purchase approvals, committee decisions, or audit reporting."></textarea></label><div id="lead-turnstile" class="lead-turnstile" aria-label="Bot verification"></div><p class="lead-form-error" role="alert" hidden>We couldn’t send your request. Please check your connection and try again.</p><button class="lead-form-submit"><span>${details.submit}</span><span>↗</span></button><p class="lead-form-note">Your details are sent securely to the ApprovalDesk team. Use an international phone format beginning with +.</p></form></div></section></div>`;
 }
 
 function openLeadModal(mode) {
+  activeLeadCleanup?.();
   document.querySelector(".lead-modal-backdrop")?.remove();
   document.body.insertAdjacentHTML("beforeend", leadModalMarkup(mode));
   const backdrop = document.querySelector(".lead-modal-backdrop");
   const modal = backdrop.querySelector(".lead-modal");
   const closeButton = backdrop.querySelector(".lead-modal-close");
   const form = backdrop.querySelector("form");
+  const error = form.querySelector(".lead-form-error");
+  const defaultErrorText = error.textContent;
+  const turnstileEl = form.querySelector("#lead-turnstile");
   const details = leadCopy[mode];
+  let turnstileWidgetId;
+  let turnstileToken = "";
+
+  const removeTurnstile = () => {
+    pendingTurnstileRender = null;
+    if (turnstileWidgetId !== undefined && window.turnstile) {
+      try { window.turnstile.remove(turnstileWidgetId); } catch {}
+      turnstileWidgetId = undefined;
+    }
+    turnstileToken = "";
+  };
+
+  const renderTurnstile = () => {
+    if (!window.turnstile || !turnstileEl?.isConnected || turnstileWidgetId !== undefined) return;
+    pendingTurnstileRender = null;
+    turnstileWidgetId = window.turnstile.render(turnstileEl, {
+      sitekey: TURNSTILE_SITEKEY,
+      action: mode === "demo" ? "demo_booking" : "waitlist",
+      theme: "light",
+      callback: token => {
+        turnstileToken = token || "";
+        error.hidden = true;
+      },
+      "expired-callback": () => {
+        turnstileToken = "";
+      },
+      "error-callback": () => {
+        turnstileToken = "";
+      },
+    });
+  };
+
+  if (window.turnstile) renderTurnstile();
+  else pendingTurnstileRender = renderTurnstile;
+
   const close = () => {
+    removeTurnstile();
     document.removeEventListener("keydown", onKeydown);
     backdrop.remove();
+    if (activeLeadCleanup === close) activeLeadCleanup = null;
   };
+  activeLeadCleanup = close;
   const onKeydown = event => { if (event.key === "Escape" && !form.dataset.sending) close(); };
   closeButton.addEventListener("click", close);
   backdrop.addEventListener("mousedown", event => { if (event.target === backdrop && !form.dataset.sending) close(); });
@@ -229,11 +278,17 @@ function openLeadModal(mode) {
     event.preventDefault();
     const data = new FormData(form);
     if (data.get("_gotcha")) return;
+    const token = String(data.get("cf-turnstile-response") || turnstileToken || "").trim();
+    if (!token) {
+      error.textContent = "Please complete the security verification check before sending your request.";
+      error.hidden = false;
+      return;
+    }
     const submit = form.querySelector(".lead-form-submit");
-    const error = form.querySelector(".lead-form-error");
     form.dataset.sending = "true";
     submit.disabled = true;
     submit.firstElementChild.textContent = "Sending…";
+    error.textContent = defaultErrorText;
     error.hidden = true;
     const payload = {
       interest: mode === "demo" ? "Managed demo" : "SaaS waitlist",
@@ -244,6 +299,7 @@ function openLeadModal(mode) {
       phone: data.get("phone"),
       team_size: data.get("team_size"),
       workflow_context: data.get("workflow_context") || "",
+      "cf-turnstile-response": token,
     };
     try {
       const response = await fetch(FORM_ENDPOINT, {
@@ -253,13 +309,19 @@ function openLeadModal(mode) {
       });
       const result = await response.json().catch(() => null);
       if (!response.ok || !result?.ok) throw new Error("Submission failed");
+      removeTurnstile();
       backdrop.querySelector(".lead-modal-content").innerHTML = `<div class="lead-success"><p class="micro">THANK YOU</p><h2>${details.success}</h2><p>We’ll be in touch using the details you shared.</p><button type="button">Close</button></div>`;
       backdrop.querySelector(".lead-success button").addEventListener("click", close);
     } catch {
       delete form.dataset.sending;
       submit.disabled = false;
       submit.firstElementChild.textContent = details.submit;
+      error.textContent = defaultErrorText;
       error.hidden = false;
+      if (turnstileWidgetId !== undefined && window.turnstile) {
+        turnstileToken = "";
+        try { window.turnstile.reset(turnstileWidgetId); } catch {}
+      }
     }
   });
 }
